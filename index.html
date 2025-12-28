@@ -1,0 +1,305 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Trading Journal PRO</title>
+<link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700&display=swap" rel="stylesheet">
+<script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+<script src="https://cdn.sheetjs.com/xlsx-latest/package/dist/xlsx.full.min.js"></script>
+
+<style>
+:root{
+ --bg:#0f172a; --card:#111827; --side:#020617;
+ --accent:#22c55e; --text:#e5e7eb; --muted:#94a3b8;
+}
+*{box-sizing:border-box}
+body{margin:0;font-family:Cairo;background:var(--bg);color:var(--text)}
+
+/* زر القائمة */
+.menu-btn{
+  font-size:22px;
+  cursor:pointer;
+  position:fixed;
+  top:10px;
+  left:10px;
+  z-index:20;
+}
+
+/* Sidebar مخفية افتراضياً على الموبايل */
+.sidebar{
+  position:fixed;
+  top:0;
+  left:-260px;
+  width:260px;
+  height:100%;
+  background:var(--side);
+  padding:20px;
+  z-index:15;
+  transition:.3s;
+}
+.sidebar.show{left:0;}
+.sidebar h3{margin-top:0;}
+.sidebar button{width:100%; margin:6px 0; padding:10px; background:#111827;border:none;color:var(--text); border-radius:6px;cursor:pointer;text-align:right}
+.sidebar button:hover{background:#1f2937}
+
+/* Main content */
+.main{margin-left:0; padding:15px; transition:.3s;}
+.main.shift{margin-left:260px;}
+
+.card{background:var(--card);padding:15px;border-radius:12px;margin-bottom:15px}
+
+.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px}
+.cards h2{margin:0;color:var(--accent)}
+
+table{width:100%;border-collapse:collapse}
+th,td{padding:8px;text-align:center;font-size:13px}
+th{background:#020617}
+tr:nth-child(even){background:#020617}
+
+.form{display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:8px}
+.form input, .form select{padding:8px;border-radius:6px;border:none;background:#1f2937;color:#fff}
+.form button{grid-column:1/-1;background:var(--accent);border:none;padding:10px;border-radius:8px;font-weight:bold;cursor:pointer}
+
+.calendar-container{text-align:center;margin-top:10px;}
+.calendar-header{display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;}
+.calendar{display:grid;grid-template-columns:repeat(7,1fr);gap:3px}
+.day{background:#020617;padding:6px;border-radius:4px;font-size:10px;color:#fff;white-space:pre-line}
+.day.win{background:#14532d}
+.day.loss{background:#7f1d1d}
+.day-name{font-weight:bold;color:var(--accent)}
+.hidden{display:none;}
+
+/* على الشاشات الكبيرة (>768px) تظهر القائمة دائمًا */
+@media(min-width:768px){
+  .sidebar{left:0;}
+  .menu-btn{display:none;}
+  .main{margin-left:260px;}
+}
+</style>
+</head>
+
+<body>
+
+<!-- زر القائمة -->
+<span class="menu-btn" onclick="toggleMenu()">☰</span>
+
+<!-- Sidebar -->
+<div class="sidebar" id="sidebar">
+ <h3>📊 القائمة</h3>
+ <button onclick="show('dashboard')">Dashboard</button>
+ <button onclick="show('add')">Add Trade</button>
+ <button onclick="show('log')">Trade Log</button>
+ <button onclick="show('chart')">Chart</button>
+ <button onclick="show('calendar')">Calendar</button>
+ <button onclick="show('settings')">Settings</button>
+</div>
+
+<div class="main">
+
+<!-- Dashboard -->
+<div id="dashboard" class="page card">
+ <h3>Dashboard</h3>
+ <div class="cards">
+  <div class="card"><small>Net PnL</small><h2 id="net">0</h2></div>
+  <div class="card"><small>Total Trades</small><h2 id="count">0</h2></div>
+  <div class="card"><small>Winrate</small><h2 id="win">0%</h2></div>
+  <div class="card"><small>Avg R:R</small><h2 id="rr">0</h2></div>
+ </div>
+</div>
+
+<!-- Add Trade -->
+<div id="add" class="page card hidden">
+ <h3>➕ Add Trade</h3>
+ <div class="form">
+  <input type="date" id="date">
+  <select id="market"><option>Forex</option><option>Crypto</option><option>Stocks</option></select>
+  <select id="session"><option>Asia</option><option>London</option><option>New York</option></select>
+  <select id="strategy"><option>Trend Following</option><option>Swing Trade</option><option>Scalping</option></select>
+  <input type="number" placeholder="Entry" id="entry">
+  <input type="number" placeholder="Stop" id="stop">
+  <input type="number" placeholder="Exit" id="exit">
+  <select id="side"><option>Buy</option><option>Sell</option></select>
+  <input type="number" placeholder="PnL" id="pnl" readonly>
+  <input type="number" placeholder="R:R" id="rrval" readonly>
+  <input type="number" placeholder="Size" id="size">
+  <button onclick="addTrade()">Add</button>
+ </div>
+</div>
+
+<!-- Trade Log -->
+<div id="log" class="page card hidden">
+ <h3>📝 Trade Log</h3>
+ <table>
+ <thead>
+ <tr><th>Date</th><th>Market</th><th>Session</th><th>Strategy</th><th>Entry</th><th>Stop</th><th>Exit</th><th>Side</th><th>PnL</th><th>R:R</th><th>Size</th><th>Action</th></tr>
+ </thead>
+ <tbody id="tbody"></tbody>
+ </table>
+ <button onclick="exportExcel()">⬇️ Export Excel</button>
+</div>
+
+<!-- Chart -->
+<div id="chart" class="page card hidden">
+ <h3>📈 Equity Curve</h3>
+ <canvas id="equity"></canvas>
+</div>
+
+<!-- Calendar -->
+<div id="calendar" class="page card hidden">
+ <h3>📅 Calendar</h3>
+ <div class="calendar-container">
+  <div class="calendar-header">
+   <button onclick="prevMonth()">&#8592;</button>
+   <span id="monthYear"></span>
+   <button onclick="nextMonth()">&#8594;</button>
+  </div>
+  <div class="calendar" id="cal"></div>
+ </div>
+</div>
+
+<!-- Settings -->
+<div id="settings" class="page card hidden">
+ <h3>⚙ Settings</h3>
+ <div class="form">
+   <input type="number" placeholder="Capital" id="capital">
+   <input type="number" placeholder="Payout %" id="payout">
+ </div>
+ <button onclick="saveSettings()">💾 Save Settings</button>
+ <button onclick="resetData()">🗑 Reset All Data</button>
+</div>
+
+</div>
+
+<script>
+let trades = JSON.parse(localStorage.getItem("trades")) || [];
+let chart;
+let currentDate = new Date();
+
+function toggleMenu(){
+  document.getElementById("sidebar").classList.toggle("show");
+  document.querySelector(".main").classList.toggle("shift");
+}
+
+function show(id){
+  document.querySelectorAll(".page").forEach(p=>p.classList.add("hidden"));
+  document.getElementById(id).classList.remove("hidden");
+}
+
+function calculateTrade(t){
+  t.pnl = (t.exit - t.entry) * (t.side==="Buy"?1:-1);
+  let r=Math.abs(t.entry - t.stop);
+  t.rr = r? ((Math.abs(t.exit-t.entry))/r).toFixed(2):0;
+}
+
+function addTrade(){
+  let t={
+    date:date.value, market:market.value, session:session.value, strategy:strategy.value,
+    entry:+entry.value, stop:+stop.value, exit:+exit.value, side:side.value, size:+size.value
+  };
+  calculateTrade(t);
+  trades.push(t);
+  localStorage.setItem("trades",JSON.stringify(trades));
+  render();
+  show("dashboard");
+}
+
+function deleteTrade(i){
+  trades.splice(i,1);
+  localStorage.setItem("trades",JSON.stringify(trades));
+  render();
+}
+
+function render(){
+  if(document.getElementById("tbody")) document.getElementById("tbody").innerHTML="";
+  if(document.getElementById("cal")) document.getElementById("cal").innerHTML="";
+  let net=0,wins=0,sumRR=0,equity=[],acc=0;
+  trades.forEach((t,i)=>{
+    net+=t.pnl; acc+=t.pnl; equity.push(acc);
+    sumRR+=+t.rr; if(t.pnl>0)wins++;
+    if(document.getElementById("tbody")) document.getElementById("tbody").innerHTML+=`<tr>
+      <td>${t.date}</td><td>${t.market}</td><td>${t.session}</td><td>${t.strategy}</td>
+      <td>${t.entry}</td><td>${t.stop}</td><td>${t.exit}</td><td>${t.side}</td>
+      <td>${t.pnl.toFixed(2)}</td><td>${t.rr}</td><td>${t.size}</td>
+      <td><button onclick="deleteTrade(${i})">❌</button></td>
+    </tr>`;
+  });
+  if(document.getElementById("net")) document.getElementById("net").innerText=net.toFixed(2);
+  if(document.getElementById("count")) document.getElementById("count").innerText=trades.length;
+  if(document.getElementById("win")) document.getElementById("win").innerText=trades.length?((wins/trades.length)*100).toFixed(1)+"%":"0%";
+  if(document.getElementById("rr")) document.getElementById("rr").innerText=trades.length?(sumRR/trades.length).toFixed(2):0;
+
+  if(document.getElementById("equity")){
+    if(chart) chart.destroy();
+    let ctx=document.getElementById("equity").getContext("2d");
+    chart=new Chart(ctx,{
+      type:"line",
+      data:{labels:equity.map((_,i)=>i+1),datasets:[{data:equity,borderColor:"#22c55e"}]},
+      options:{plugins:{legend:{display:false}}}
+    });
+  }
+
+  renderCalendar();
+}
+
+function renderCalendar(){
+  const calEl=document.getElementById("cal");
+  if(!calEl) return;
+  calEl.innerHTML="";
+  const month=currentDate.getMonth();
+  const year=currentDate.getFullYear();
+  const firstDay=new Date(year,month,1).getDay();
+  const daysInMonth=new Date(year,month+1,0).getDate();
+
+  const dayNames=["Sun","Mon","Tue","Wed","Thu","Fri","Sat"];
+  dayNames.forEach(d=>{
+    const dn=document.createElement("div");
+    dn.className="day-name"; dn.innerText=d;
+    calEl.appendChild(dn);
+  });
+
+  for(let i=0;i<firstDay;i++){ let empty=document.createElement("div"); empty.className="day"; calEl.appendChild(empty); }
+
+  for(let d=1;d<=daysInMonth;d++){
+    const dayTrades=trades.filter(t=>{
+      const dt=new Date(t.date); return dt.getDate()===d && dt.getMonth()===month && dt.getFullYear()===year;
+    });
+    const dayEl=document.createElement("div");
+    dayEl.className="day";
+    const pnlDay=dayTrades.reduce((acc,t)=>acc+t.pnl,0);
+    if(pnlDay>0)dayEl.classList.add("win");
+    else if(pnlDay<0)dayEl.classList.add("loss");
+    dayEl.innerText=d+"\n"+pnlDay.toFixed(2);
+    calEl.appendChild(dayEl);
+  }
+  if(document.getElementById("monthYear")) document.getElementById("monthYear").innerText=new Date(year,month).toLocaleString('en-US',{month:'long',year:'numeric'});
+}
+
+function prevMonth(){currentDate.setMonth(currentDate.getMonth()-1); renderCalendar();}
+function nextMonth(){currentDate.setMonth(currentDate.getMonth()+1); renderCalendar();}
+
+function resetData(){
+  if(confirm("مسح كل البيانات؟")){
+    trades=[];localStorage.clear();render();
+  }
+}
+
+function saveSettings(){
+  let capitalVal = document.getElementById("capital").value;
+  let payoutVal = document.getElementById("payout").value;
+  localStorage.setItem("capital",capitalVal);
+  localStorage.setItem("payout",payoutVal);
+  alert("تم حفظ الإعدادات!");
+}
+
+function exportExcel(){
+  let ws=XLSX.utils.json_to_sheet(trades);
+  let wb=XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(wb,ws,"Trades");
+  XLSX.writeFile(wb,"trades.xlsx");
+}
+
+render();
+</script>
+</body>
+  </html>
